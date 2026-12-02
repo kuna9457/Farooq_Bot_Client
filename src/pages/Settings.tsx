@@ -6,10 +6,6 @@ import { api } from '../lib/api'
 
 type P = any
 
-const MA_KINDS: [string, string][] = [['SMA', 'SMA'], ['EMA', 'EMA'], ['SMMA', 'SMMA (RMA)'], ['WMA', 'WMA'], ['VWMA', 'VWMA']]
-const MA_SOURCES: [string, string][] = [['open', 'Open'], ['high', 'High'], ['low', 'Low'], ['close', 'Close'], ['volume', 'Volume'],
-  ['hl2', '(H + L)/2'], ['hlc3', '(H + L + C)/3'], ['ohlc4', '(O + H + L + C)/4'], ['hlcc4', '(H + L + C + C)/4']]
-
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
   return <div><label className="label">{label}</label>{children}{hint && <p className="mt-1 text-[11px] text-muted">{hint}</p>}</div>
 }
@@ -38,10 +34,6 @@ export default function Settings() {
   const numIn = (path: string, step = 1) => {
     const v = path.split('.').reduce((o: any, k) => o?.[k], p)
     return <input type="number" step={step} className="input" value={v ?? ''} onChange={(e) => set(path, e.target.value === '' ? '' : Number(e.target.value))} />
-  }
-  const sel = (path: string, opts: string[]) => {
-    const v = path.split('.').reduce((o: any, k) => o?.[k], p)
-    return <select className="input" value={v} onChange={(e) => set(path, e.target.value)}>{opts.map((o) => <option key={o}>{o}</option>)}</select>
   }
   const chk = (path: string, label: string) => {
     const v = path.split('.').reduce((o: any, k) => o?.[k], p)
@@ -75,15 +67,7 @@ export default function Settings() {
 
       <Card title="Stock selection">
         <div className="grid gap-4 sm:grid-cols-3 items-start">
-          <Field label="How are stocks chosen?" hint="Manual watchlist: you pick the stocks and their side on the Watchlist page — no 08:30 scan and no Nifty-points rule. Screener: the original month-high / month-low scan + Nifty regime.">
-            <select className="input" value={p.selection_mode} onChange={(e) => set('selection_mode', e.target.value)}>
-              <option value="watchlist">Manual watchlist</option>
-              <option value="screener">Screener (08:30 scan + Nifty regime)</option>
-            </select>
-          </Field>
-          {p.selection_mode === 'watchlist'
-            ? <Field label="Bot start time (HH:MM)" hint="Filters run and entries are allowed from this time. Default 09:30."><input className="input" value={p.start_time} onChange={(e) => set('start_time', e.target.value)} /></Field>
-            : <div />}
+          <Field label="Bot start time (HH:MM)" hint="Stocks come from the Watchlist page. Filter 3 runs and entries are allowed from this time. Default 09:30."><input className="input" value={p.start_time} onChange={(e) => set('start_time', e.target.value)} /></Field>
           <div className="flex flex-col gap-2 pt-1">
             <label className="label">Sides the bot may trade</label>
             <div className="flex gap-4">
@@ -110,71 +94,9 @@ export default function Settings() {
       </Card>
 
       <div className="grid gap-5 lg:grid-cols-2">
-        {p.selection_mode === 'screener' && <Card title="Pre-market scan (08:30)">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Month lookback (sessions)" hint="New month high = prev day ≥ highest of last N">{numIn('scan.month_lookback_days')}</Field>
-            <Field label="Basis">{sel('scan.month_basis', ['high_low', 'close'])}</Field>
-            <Field label="Top N per side">{numIn('scan.top_n')}</Field>
-          </div>
-        </Card>}
-        {p.selection_mode === 'screener' && <Card title="Market regime (Nifty)">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <Field label="Threshold (points)">{numIn('regime.threshold_points')}</Field>
-            <Field label="Rule" hint="literal: >+T BUY else SELL · symmetric: ±T with no-trade zone">{sel('regime.rule', ['literal', 'symmetric'])}</Field>
-            <Field label="Decision time (HH:MM)"><input className="input" value={p.regime.decision_time} onChange={(e) => set('regime.decision_time', e.target.value)} /></Field>
-          </div>
-        </Card>}
-        <Card title="Filter 1 · 5-year chart · anchored volume profile">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-3 flex gap-4">{chk('filter1.enabled', 'Enabled')}{chk('filter1.use_heikin_ashi', 'Heikin-Ashi')}</div>
-            <Field label="Timeframe">{sel('filter1.timeframe', ['1W', '1D', '1M'])}</Field>
-            <Field label="Years">{numIn('filter1.years')}</Field>
-            <div />
-            {ce('filter1')}
-            <Field label="VP rows">{numIn('filter1.vp.rows')}</Field>
-            <Field label="Value area %">{numIn('filter1.vp.value_area_pct')}</Field>
-          </div>
-        </Card>
-        <Card title="Filter 2 · Daily · Chandelier + MA ribbon breakout">
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-3 flex flex-wrap gap-4">{chk('filter2.enabled', 'Enabled')}{chk('filter2.use_heikin_ashi', 'Heikin-Ashi')}{chk('filter2.setup_requires_fresh_signal', 'Setup must be a fresh CE signal candle')}</div>
-            {ce('filter2')}
-            <div className="sm:col-span-3">
-              <label className="label">MA ribbon (same inputs as TradingView)</label>
-              <div className="space-y-2">
-                {p.filter2.ribbon.mas.map((m: any, i: number) => (
-                  <div key={i} className="grid grid-cols-[6rem_1fr_1.4fr_5rem] items-center gap-2">
-                    <label className="flex items-center gap-2 text-sm whitespace-nowrap"><input type="checkbox" checked={m.enabled} onChange={(e) => set(`filter2.ribbon.mas.${i}.enabled`, e.target.checked)} />MA #{i + 1}</label>
-                    <select className="input" value={m.kind} onChange={(e) => set(`filter2.ribbon.mas.${i}.kind`, e.target.value)}>
-                      {MA_KINDS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                    </select>
-                    <select className="input" value={m.source} onChange={(e) => set(`filter2.ribbon.mas.${i}.source`, e.target.value)}>
-                      {MA_SOURCES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                    </select>
-                    <input type="number" min={1} className="input" value={m.length} onChange={(e) => set(`filter2.ribbon.mas.${i}.length`, e.target.value === '' ? '' : Number(e.target.value))} />
-                  </div>
-                ))}
-              </div>
-              <p className="mt-1 text-[11px] text-muted">Per MA: on/off · type · price source · length. Timeframe is the daily chart and only completed daily candles are used (like “wait for timeframe closes”).</p>
-            </div>
-            <div className="sm:col-span-3">
-              <label className="label">Candle must be beyond the ribbon on</label>
-              <div className="flex flex-wrap gap-4">
-                {(['open', 'high', 'low', 'close'] as const).map((f) => (
-                  <label key={f} className="flex items-center gap-2 text-sm capitalize">
-                    <input type="checkbox" checked={p.filter2.candle_fields.includes(f)}
-                      onChange={(e) => set('filter2.candle_fields', e.target.checked ? [...p.filter2.candle_fields, f] : p.filter2.candle_fields.filter((x: string) => x !== f))} />{f}
-                  </label>
-                ))}
-              </div>
-              <p className="mt-1 text-[11px] text-muted">All ticked values must be above the upper ribbon (BUY) or below the lower ribbon (SELL). Default: open + close.</p>
-            </div>
-            <Field label="Setup lookback (days)">{numIn('filter2.setup_lookback_days')}</Field>
-          </div>
-        </Card>
         <Card title="Filter 3 · 5 min · Chandelier + previous-day POC">
           <div className="grid gap-3 sm:grid-cols-3">
-            <div className="sm:col-span-3 flex gap-4">{chk('filter3.enabled', 'Enabled')}{chk('filter3.use_heikin_ashi', 'Heikin-Ashi')}</div>
+            <div className="sm:col-span-3 flex gap-4">{chk('filter3.use_heikin_ashi', 'Heikin-Ashi')}</div>
             {ce('filter3')}
             <div className="sm:col-span-3 -mb-1 text-[11px] text-muted">Previous-day Fixed Range Volume Profile — same inputs as TradingView FRVP</div>
             <Field label="Rows layout" hint="TradingView: Rows Layout">

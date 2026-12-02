@@ -5,13 +5,10 @@ import PriceChart from '../components/PriceChart'
 import type { ChartData } from '../components/PriceChart'
 import { Card, ErrorBox } from '../components/ui'
 import { api } from '../lib/api'
+import { useLive } from '../lib/live'
 import type { Session } from '../lib/api'
 
-const TFS = [
-  { tf: '1W', label: 'F1 · 5Y (weekly)', note: 'Heikin-Ashi + Chandelier Exit; dashed lines = anchored volume profile (from last CE signal) VAH / VAL / POC' },
-  { tf: '1D', label: 'F2 · Daily', note: 'Heikin-Ashi + Chandelier Exit + MA ribbon; purple line = setup candle trigger (its high/low)' },
-  { tf: '5m', label: 'F3 · 5 min', note: 'Heikin-Ashi + Chandelier Exit; dashed lines = previous-day fixed range volume profile POC / VAH / VAL' },
-]
+const NOTE = 'Heikin-Ashi + Chandelier Exit; dashed lines = previous-day fixed range volume profile POC / VAH / VAL. The last candle moves with the live feed; signals are taken on closed candles.'
 
 export default function Charts() {
   const [sp, setSp] = useSearchParams()
@@ -19,8 +16,11 @@ export default function Charts() {
   const cands = [...(sess.data?.session?.buy_candidates ?? []), ...(sess.data?.session?.sell_candidates ?? [])]
   const symbol = sp.get('symbol') || cands[0]?.symbol || 'RELIANCE'
   const side = sp.get('side') || cands.find((c) => c.symbol === symbol)?.side || 'BUY'
-  const tf = sp.get('tf') || '5m'
-  const q = useQuery({ queryKey: ['chart', symbol, tf, side], queryFn: () => api<ChartData>(`/chart/${encodeURIComponent(symbol)}?tf=${tf}&side=${side}`) })
+  const ltp = useLive((s) => s.ltp[symbol])
+  const q = useQuery({
+    queryKey: ['chart', symbol, side], refetchInterval: 5000,
+    queryFn: () => api<ChartData>(`/chart/${encodeURIComponent(symbol)}?tf=5m&side=${side}`),
+  })
   const set = (k: string, v: string) => { const n = new URLSearchParams(sp); n.set(k, v); setSp(n) }
 
   return (
@@ -28,7 +28,7 @@ export default function Charts() {
       <div className="flex flex-wrap items-end gap-3">
         <div>
           <h1 className="text-xl font-bold">Charts</h1>
-          <p className="text-sm text-muted">What each filter sees — Heikin-Ashi candles, as in TradingView</p>
+          <p className="text-sm text-muted">Live 5-minute chart — what Filter 3 sees (Heikin-Ashi candles, as in TradingView)</p>
         </div>
         <div className="ml-auto flex flex-wrap items-end gap-2">
           <div>
@@ -52,15 +52,12 @@ export default function Charts() {
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {TFS.map((t) => (
-          <button key={t.tf} onClick={() => set('tf', t.tf)} className={clsx('btn', tf === t.tf && 'btn-primary')}>{t.label}</button>
-        ))}
-      </div>
-      <Card title={`${symbol} · ${TFS.find((t) => t.tf === tf)?.label} · ${side} rules`} right={q.isFetching && <span className="text-xs text-muted">loading…</span>}>
-        <p className="text-xs text-muted mb-3">{TFS.find((t) => t.tf === tf)?.note}</p>
+      <Card title={`${symbol} · 5 min · ${side} rules`} right={q.data?.forming_time
+        ? <span className="text-xs text-up">● live{ltp !== undefined ? ` · ${ltp.toFixed(2)}` : ''}</span>
+        : <span className="text-xs text-muted">{q.isLoading ? 'loading…' : 'market closed'}</span>}>
+        <p className="text-xs text-muted mb-3">{NOTE}</p>
         <ErrorBox error={q.error} />
-        {q.data && <PriceChart data={q.data} height={500} />}
+        {q.data && <PriceChart key={`${symbol}|${side}`} data={q.data} ltp={ltp} height={500} />}
         {q.data?.levels?.length ? (
           <div className="mt-3 flex flex-wrap gap-4 text-xs">
             {q.data.levels.map((l) => <span key={l.title}><span className="inline-block h-0.5 w-4 align-middle mr-1" style={{ background: l.color }} />{l.title}: <b className="num">{l.price}</b></span>)}

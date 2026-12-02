@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Play, Power, RefreshCw, ShieldAlert, Zap } from 'lucide-react'
+import { Play, Power, ShieldAlert, Zap } from 'lucide-react'
 import { useEffect, useMemo } from 'react'
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import FilterMatrix from '../components/FilterMatrix'
@@ -19,8 +19,6 @@ export default function Dashboard() {
   const pnlQ = useQuery({ queryKey: ['pnl-intraday'], queryFn: () => api<any[]>('/pnl/intraday'), refetchInterval: 60000 })
   const logsQ = useQuery({ queryKey: ['logs'], queryFn: () => api<LogItem[]>('/logs?limit=30') })
   const rtQ = useQuery({ queryKey: ['runtime'], queryFn: () => api('/settings/runtime') })
-  const stQ = useQuery({ queryKey: ['status'], queryFn: () => api('/status'), refetchInterval: 15000 })
-  const wlMode = stQ.data?.selection_mode === 'watchlist'
 
   useEffect(() => { qc.invalidateQueries() }, [version, qc])
 
@@ -31,7 +29,6 @@ export default function Dashboard() {
     return { ...m, ...live.filters }
   }, [sessQ.data, live.filters])
   const candidates = [...(s?.buy_candidates ?? []), ...(s?.sell_candidates ?? [])]
-  const ordered = s?.regime === 'SELL' ? [...(s?.sell_candidates ?? []), ...(s?.buy_candidates ?? [])] : candidates
   const positions = live.positions ?? posQ.data ?? []
   const pnl = live.pnl ?? accQ.data?.day_pnl
   const acc = accQ.data
@@ -49,17 +46,10 @@ export default function Dashboard() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold">Dashboard</h1>
-          <p className="text-sm text-muted">{wlMode
-            ? `${s?.date ?? '—'} · ${s?.regime === 'WATCHLIST' ? `bot started ${time(s?.started_at)}` : 'waiting for the 09:30 start'}`
-            : `${s?.date ?? '—'} · scanned ${time(s?.scanned_at)} · regime ${time(s?.regime_at)}`}</p>
+          <p className="text-sm text-muted">{`${s?.date ?? '—'} · ${s?.regime === 'WATCHLIST' ? `bot started ${time(s?.started_at)}` : 'waiting for the 09:30 start'}`}</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {wlMode
-            ? <button className="btn" disabled={act.isPending} onClick={() => act.mutate('/engine/start')}><Zap size={14} />Start now</button>
-            : <>
-                <button className="btn" disabled={act.isPending} onClick={() => act.mutate('/engine/scan')}><RefreshCw size={14} />Run scan</button>
-                <button className="btn" disabled={act.isPending} onClick={() => act.mutate('/engine/regime')}><Zap size={14} />Decide regime</button>
-              </>}
+          <button className="btn" disabled={act.isPending} onClick={() => act.mutate('/engine/start')}><Zap size={14} />Start now</button>
           <button className="btn" disabled={act.isPending} onClick={() => act.mutate('/engine/evaluate')}><Play size={14} />Evaluate filters</button>
           {halted
             ? <button className="btn btn-primary" onClick={() => act.mutate('/engine/resume')}><Power size={14} />Resume trading</button>
@@ -75,17 +65,12 @@ export default function Dashboard() {
         <Stat label="Margin used" value={inr(broker?.used, 0)} />
         <Stat label="Today P&L" value={signed(pnl?.total)} tone={pnlColor(pnl?.total)} sub={`Realized ${signed(pnl?.realized)} · Open ${signed(pnl?.unrealized)}`} />
         <Stat label="Trades today" value={pnl?.trades ?? 0} sub={`${pnl?.wins ?? 0} winners`} />
-        {wlMode ? (<>
-          <Stat label="Watchlist" value={candidates.length} sub={`${s?.buy_candidates?.length ?? 0} BUY · ${s?.sell_candidates?.length ?? 0} SELL`} />
-          <Stat label="Bot" value={s?.regime === 'WATCHLIST' ? 'RUNNING' : 'WAITING'} tone={s?.regime === 'WATCHLIST' ? 'text-up' : 'text-warn'} sub={s?.regime === 'WATCHLIST' ? `since ${time(s?.started_at)}` : 'starts 09:30'} />
-        </>) : (<>
-          <Stat label="Nifty change" value={signed(s?.nifty_change)} tone={pnlColor(s?.nifty_change)} sub={s?.nifty_price_source ? `${s.nifty_price_source} · ±${s.regime_threshold} pts (${s.regime_rule})` : 'decided 09:30'} />
-          <Stat label="Today's side" value={<SideBadge side={s?.regime} />} sub={`${s?.month_high_count ?? 0} month-highs · ${s?.month_low_count ?? 0} month-lows`} />
-        </>)}
+        <Stat label="Watchlist" value={candidates.length} sub={`${s?.buy_candidates?.length ?? 0} BUY · ${s?.sell_candidates?.length ?? 0} SELL`} />
+        <Stat label="Bot" value={s?.regime === 'WATCHLIST' ? 'RUNNING' : 'WAITING'} tone={s?.regime === 'WATCHLIST' ? 'text-up' : 'text-warn'} sub={s?.regime === 'WATCHLIST' ? `since ${time(s?.started_at)}` : 'starts 09:30'} />
       </div>
 
-      <Card title={wlMode ? `Filter matrix — watchlist (${candidates.length})` : "Filter matrix — today's 6 candidates"} right={<span className="text-xs text-muted">hover a chip for details</span>}>
-        <FilterMatrix candidates={ordered} filters={filters} regime={s?.regime} positions={positions} />
+      <Card title={`Filter matrix — watchlist (${candidates.length})`} right={<span className="text-xs text-muted">hover a chip for details</span>}>
+        <FilterMatrix candidates={candidates} filters={filters} regime={s?.regime} positions={positions} />
       </Card>
 
       <div className="grid gap-5 xl:grid-cols-5">

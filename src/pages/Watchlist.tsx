@@ -18,7 +18,6 @@ export default function Watchlist() {
 
   const listQ = useQuery({ queryKey: ['watchlist'], queryFn: () => api<WatchItem[]>('/watchlist') })
   const sessQ = useQuery({ queryKey: ['session'], queryFn: () => api<{ session: Session; filters: FilterState[] }>('/session'), refetchInterval: 30000 })
-  const stQ = useQuery({ queryKey: ['status'], queryFn: () => api('/status'), refetchInterval: 15000 })
   const posQ = useQuery({ queryKey: ['positions'], queryFn: () => api<Position[]>('/positions?status=OPEN'), refetchInterval: 15000 })
 
   // symbol suggestions for the last word being typed
@@ -53,7 +52,6 @@ export default function Watchlist() {
   }, [sessQ.data, live.filters])
   const positions = live.positions ?? posQ.data ?? []
   const running = s?.regime === 'WATCHLIST'
-  const screener = stQ.data && stQ.data.selection_mode !== 'watchlist'
 
   const submit = () => {
     const symbols = Array.from(new Set(text.split(/[\s,;]+/).map((x) => x.trim()).filter(Boolean)))
@@ -66,25 +64,19 @@ export default function Watchlist() {
         <div>
           <h1 className="text-xl font-bold">Watchlist</h1>
           <p className="text-sm text-muted">
-            Pick the stocks and the side to trade. The bot starts at 09:30 and runs the same F1 / F2 / F3 filters on this list — no screener, no Nifty-points rule.
+            Pick the stocks and the side to trade. The bot starts at 09:30 and checks Filter 3 (5-minute Chandelier + previous-day POC) on this list.
           </p>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-xs text-muted">
             Bot: <b className={running ? 'text-up' : 'text-warn'}>{running ? `RUNNING since ${time(s?.started_at)}` : 'waiting for 09:30 start'}</b>
           </span>
-          {!running && !screener && (
+          {!running && (
             <button className="btn" disabled={start.isPending} onClick={() => start.mutate()}><Play size={14} />Start now</button>
           )}
         </div>
       </div>
       <ErrorBox error={start.error || add.error || remove.error || clear.error} />
-      {screener && (
-        <div className="rounded-lg border border-warn/40 bg-warn/10 px-3 py-2 text-sm text-warn">
-          Screener mode is active, so this watchlist is ignored. Switch to “Manual watchlist” under Settings → Stock selection.
-        </div>
-      )}
-
       <Card title="Add stocks">
         <div className="flex flex-wrap items-end gap-3">
           <div className="min-w-64 flex-1">
@@ -124,13 +116,13 @@ export default function Watchlist() {
         {!items.length ? <Empty>No stocks yet. Add some above — the bot trades nothing until you do.</Empty> : (
           <div className="overflow-x-auto">
             <table className="tbl">
-              <thead><tr><th>Stock</th><th>Side</th><th>F1 · 5Y</th><th>F2 · 1D</th><th>F3 · 5m</th><th>Status</th><th className="text-right">LTP</th><th>Checked</th><th /></tr></thead>
+              <thead><tr><th>Stock</th><th>Side</th><th>F3 · 5m</th><th>Status</th><th className="text-right">LTP</th><th>Checked</th><th /></tr></thead>
               <tbody>
                 {items.map((it) => {
                   const f = filters[it.symbol]
                   const inTrade = positions.find((p) => p.symbol === it.symbol && p.status === 'OPEN')
                   const status = inTrade ? 'IN TRADE' : !running ? 'Waiting for start' : !f ? 'Not evaluated yet'
-                    : f.all_passed ? 'ALL PASS' : `Waiting ${(['F1', 'F2', 'F3'] as const).filter((k) => !f[k]?.passed).join(', ')}`
+                    : f.all_passed ? 'ALL PASS' : 'Waiting F3'
                   return (
                     <tr key={it.symbol}>
                       <td>
@@ -142,8 +134,6 @@ export default function Watchlist() {
                           <SideBadge side={it.side} />
                         </button>
                       </td>
-                      <td><FilterChip label="F1" f={f?.F1} /></td>
-                      <td><FilterChip label="F2" f={f?.F2} /></td>
                       <td><FilterChip label="F3" f={f?.F3} /></td>
                       <td className={`text-xs font-semibold ${inTrade ? 'text-accent' : f?.all_passed ? 'text-up' : 'text-muted'}`}>{status}</td>
                       <td className="num text-right">{num(live.ltp[it.symbol] ?? f?.price)}</td>

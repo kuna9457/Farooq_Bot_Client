@@ -10,14 +10,14 @@ export default function FilterMatrix({ candidates, filters, regime, positions }:
 }) {
   const ltp = useLive((s) => s.ltp)
   const wl = candidates.length > 0 && candidates.every((c) => c.source === 'watchlist')
-  if (!candidates.length) return <Empty>No stocks yet — add some on the <Link className="text-accent" to="/watchlist">Watchlist</Link> page (or run the scan in screener mode).</Empty>
+  if (!candidates.length) return <Empty>No stocks yet — add some on the <Link className="text-accent" to="/watchlist">Watchlist</Link> page.</Empty>
   return (
     <div className="overflow-x-auto">
       <table className="tbl">
         <thead>
           <tr>
             <th>Stock</th><th>Side</th>{!wl && <><th>Rank</th><th>M.Cap</th></>}
-            <th>F1 · 5Y</th><th>F2 · 1D</th><th>F3 · 5m</th><th>Status</th><th className="text-right">LTP</th><th>Checked</th>
+            <th>F3 · 5m</th><th>Status</th><th className="text-right">LTP</th><th>Checked</th>
           </tr>
         </thead>
         <tbody>
@@ -26,7 +26,7 @@ export default function FilterMatrix({ candidates, filters, regime, positions }:
             const active = regime === 'WATCHLIST' || regime === c.side
             const inTrade = positions.find((p) => p.symbol === c.symbol && p.status === 'OPEN')
             const status = inTrade ? 'IN TRADE' : !regime ? (wl ? 'Waiting for start (09:30)' : 'Waiting 09:30 regime') : !active ? 'Inactive today'
-              : !f ? 'Not evaluated' : f.all_passed ? 'ALL PASS' : waitingOn(f)
+              : !f ? 'Not evaluated' : f.all_passed ? 'ALL PASS' : 'Waiting F3'
             return (
               <tr key={c.symbol + c.side} className={clsx(!active && regime && 'opacity-45')}>
                 <td>
@@ -36,8 +36,6 @@ export default function FilterMatrix({ candidates, filters, regime, positions }:
                 <td><SideBadge side={c.side} /></td>
                 {!wl && <><td className="num">{c.rank ? `#${c.rank}` : '—'}</td>
                 <td className="num text-muted">{crore(c.market_cap_cr)}</td></>}
-                <td><FilterChip label="F1" f={f?.F1} /></td>
-                <td><FilterChip label="F2" f={f?.F2} /></td>
                 <td><FilterChip label="F3" f={f?.F3} /></td>
                 <td className={clsx('text-xs font-semibold', inTrade ? 'text-accent' : f?.all_passed ? 'text-up' : 'text-muted')}>{status}</td>
                 <td className="num text-right">{num(ltp[c.symbol] ?? f?.price)}</td>
@@ -49,9 +47,4 @@ export default function FilterMatrix({ candidates, filters, regime, positions }:
       </table>
     </div>
   )
-}
-
-function waitingOn(f: FilterState) {
-  const failed = (['F1', 'F2', 'F3'] as const).filter((k) => !f[k]?.passed)
-  return `Waiting ${failed.join(', ')}`
 }

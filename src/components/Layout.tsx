@@ -10,7 +10,7 @@ import { num, signed } from '../lib/format'
 const NAV = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/watchlist', label: 'Watchlist', icon: ListPlus },
-  { to: '/scanner', label: 'Scanner & Filters', icon: Activity },
+  { to: '/scanner', label: 'Filters', icon: Activity },
   { to: '/chart', label: 'Charts', icon: BarChart3 },
   { to: '/positions', label: 'Positions & Orders', icon: Wallet },
   { to: '/trades', label: 'Trade History', icon: History },

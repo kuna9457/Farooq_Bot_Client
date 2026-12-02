@@ -27,7 +27,7 @@ export default function Backtest() {
   const yf = status.data?.data_provider === 'yfinance'
   const [form, setForm] = useState({
     start: iso(new Date(Date.now() - 55 * 864e5)), end: iso(new Date(Date.now() - 864e5)), capital: 1000000, name: '',
-    rule: '', threshold: '', mode: '', stocks: '', defSide: 'BUY' as 'BUY' | 'SELL',
+    stocks: '', defSide: 'BUY' as 'BUY' | 'SELL',
   })
   const [stocksTouched, setStocksTouched] = useState(false)
   const wlQ = useQuery({ queryKey: ['watchlist'], queryFn: () => api<WatchItem[]>('/watchlist') })
@@ -35,8 +35,6 @@ export default function Backtest() {
   useEffect(() => {
     if (!stocksTouched && wlQ.data) setForm((f) => ({ ...f, stocks: wlQ.data.map((w) => `${w.symbol}:${w.side}`).join(', ') }))
   }, [wlQ.data, stocksTouched])
-  const mode: string = form.mode || status.data?.selection_mode || 'watchlist'
-  const watch = mode === 'watchlist'
   const runs = useQuery({ queryKey: ['bt-runs'], queryFn: () => api<any[]>('/backtest'), refetchInterval: 5000 })
   const [sel, setSel] = useState<string | null>(null)
   useEffect(() => { if (!sel && runs.data?.length) setSel(runs.data[0]._id) }, [runs.data, sel])
@@ -45,12 +43,7 @@ export default function Backtest() {
   const run = useMutation({
     mutationFn: async () => {
       const params = await api('/settings/strategy')
-      params.selection_mode = mode
-      if (!watch) {
-        if (form.rule) params.regime.rule = form.rule
-        if (form.threshold) params.regime.threshold_points = Number(form.threshold)
-      }
-      const watchlist = watch ? parseStocks(form.stocks, form.defSide) : undefined
+      const watchlist = parseStocks(form.stocks, form.defSide)
       return api<{ run_id: string }>('/backtest/run', { method: 'POST', body: { start: form.start, end: form.end, capital: form.capital, name: form.name, params, watchlist: watchlist?.length ? watchlist : undefined } })
     },
     onSuccess: (r) => { setSel(r.run_id); qc.invalidateQueries({ queryKey: ['bt-runs'] }) },
@@ -65,28 +58,18 @@ export default function Backtest() {
           <div><label className="label">Start</label><input type="date" className="input" value={form.start} onChange={(e) => setForm({ ...form, start: e.target.value })} /></div>
           <div><label className="label">End</label><input type="date" className="input" value={form.end} onChange={(e) => setForm({ ...form, end: e.target.value })} /></div>
           <div><label className="label">Capital (₹)</label><input type="number" className="input" value={form.capital} onChange={(e) => setForm({ ...form, capital: Number(e.target.value) })} /></div>
-          <div><label className="label">Stock selection</label>
-            <select className="input" value={form.mode} onChange={(e) => setForm({ ...form, mode: e.target.value })}>
-              <option value="">(settings: {status.data?.selection_mode === 'screener' ? 'screener' : 'watchlist'})</option>
-              <option value="watchlist">Manual watchlist</option>
-              <option value="screener">Screener + Nifty regime</option>
-            </select></div>
-          {!watch && <div><label className="label">Regime rule</label><select className="input" value={form.rule} onChange={(e) => setForm({ ...form, rule: e.target.value })}><option value="">(settings)</option><option value="literal">literal (≤+50 → SELL)</option><option value="symmetric">symmetric (no-trade zone)</option></select></div>}
-          {!watch && <div><label className="label">Threshold pts</label><input className="input" placeholder="(settings)" value={form.threshold} onChange={(e) => setForm({ ...form, threshold: e.target.value })} /></div>}
           <button className="btn btn-primary justify-center" disabled={run.isPending} onClick={() => run.mutate()}>{run.isPending ? 'Starting…' : 'Run backtest'}</button>
         </div>
-        {watch && (
-          <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_8rem]">
-            <div>
-              <label className="label">Stocks to test — SYMBOL:BUY or SYMBOL:SELL, separated by commas</label>
-              <input className="input" placeholder="e.g. RELIANCE:BUY, TCS:SELL, INFY:BUY" value={form.stocks}
-                onChange={(e) => { setStocksTouched(true); setForm({ ...form, stocks: e.target.value }) }} />
-              <p className="mt-1 text-[11px] text-muted">Starts from your saved watchlist ({wlQ.data?.length ?? 0} stock{wlQ.data?.length === 1 ? '' : 's'}); edit it here to test a different list without changing the live one. Each stock is tested from 09:30 on every trading day on its own side — no scan, no Nifty-points rule.</p>
-            </div>
-            <div><label className="label">Side if not given</label>
-              <select className="input" value={form.defSide} onChange={(e) => setForm({ ...form, defSide: e.target.value as 'BUY' | 'SELL' })}><option>BUY</option><option>SELL</option></select></div>
+        <div className="mt-3 grid gap-3 sm:grid-cols-[1fr_8rem]">
+          <div>
+            <label className="label">Stocks to test — SYMBOL:BUY or SYMBOL:SELL, separated by commas</label>
+            <input className="input" placeholder="e.g. RELIANCE:BUY, TCS:SELL, INFY:BUY" value={form.stocks}
+              onChange={(e) => { setStocksTouched(true); setForm({ ...form, stocks: e.target.value }) }} />
+            <p className="mt-1 text-[11px] text-muted">Starts from your saved watchlist ({wlQ.data?.length ?? 0} stock{wlQ.data?.length === 1 ? '' : 's'}); edit it here to test a different list without changing the live one. Each stock is tested from 09:30 on every trading day on its own side.</p>
           </div>
-        )}
+          <div><label className="label">Side if not given</label>
+            <select className="input" value={form.defSide} onChange={(e) => setForm({ ...form, defSide: e.target.value as 'BUY' | 'SELL' })}><option>BUY</option><option>SELL</option></select></div>
+        </div>
         <p className="mt-3 text-xs text-muted">Backtests evaluate at each 5-minute candle close — tick history does not exist, so live “every tick” mode can enter/exit earlier than shown here.</p>
         {yf && <p className="mt-3 text-xs text-warn">Data provider is yfinance: 5-minute history is limited to the last ~58 days. Connect Upstox and set DATA_PROVIDER=upstox for longer backtests.</p>}
         <ErrorBox error={run.error} />
@@ -155,7 +138,7 @@ function RunView({ id, onDelete }: { id: string; onDelete: () => void }) {
               )}
               <div className="rounded-lg border border-line p-3 text-sm">
                 <div className="text-xs text-muted mb-2">Filter pass rate (per evaluation)</div>
-                {Object.entries(m.filter_pass_rate ?? {}).map(([k, v]) => <span key={k} className="mr-4">{k} <b>{v == null ? '—' : `${v}%`}</b> <span className="text-xs text-muted">({m.filter_evaluations?.[k]})</span></span>)}
+                {Object.entries(m.filter_pass_rate ?? {}).filter(([k]) => k === 'F3').map(([k, v]) => <span key={k} className="mr-4">{k} <b>{v == null ? '—' : `${v}%`}</b> <span className="text-xs text-muted">({m.filter_evaluations?.[k]})</span></span>)}
               </div>
             </div>
             {m.equity_curve?.length ? (
@@ -184,7 +167,7 @@ function RunView({ id, onDelete }: { id: string; onDelete: () => void }) {
                     <td className={`num text-right font-semibold ${pnlColor(t.net_pnl)}`}>{signed(t.net_pnl)}</td><td className="text-xs">{t.exit_reason}</td>
                     <td className="text-xs text-muted">{dateTime(t.entry_time).split(', ').pop()} → {dateTime(t.exit_time).split(', ').pop()}</td></tr>))}
                 </tbody></table></div>
-            ) : <Empty>No trades in this period — all three filters rarely align. Try a longer range or different settings.</Empty>}
+            ) : <Empty>No trades in this period — Filter 3 never triggered an entry. Try a longer range or different settings.</Empty>}
           </Card>
           <DayLog days={d.days ?? []} name={d.name} wl={wl} />
         </>
@@ -195,7 +178,7 @@ function RunView({ id, onDelete }: { id: string; onDelete: () => void }) {
 
 // ---------------------------------------------------------------------------- day-by-day scan + filters
 type FRec = { status: string; reason: string; passes: number; evaluations: number; first_pass?: string | null }
-const FKEYS = ['F1', 'F2', 'F3'] as const
+const FKEYS = ['F3'] as const
 const ever = (r: any, k: string) => !!r[k] && r[k].passes > 0
 const asRes = (k: string, f?: FRec) => f ? ({ filter_id: k, status: f.status, passed: f.status === 'PASS', values: {},
   reason: `${f.reason}  —  passed ${f.passes} of ${f.evaluations} checks${f.first_pass ? `, first at ${f.first_pass}` : ''}` } as any) : undefined
@@ -214,7 +197,7 @@ function DayLog({ days, name, wl }: { days: any[]; name: string; wl: boolean }) 
   const byStock = useMemo(() => {
     const m: Record<string, any> = {}
     for (const d of days) for (const x of d.stocks ?? []) {
-      const r = (m[x.symbol] ??= { symbol: x.symbol, scanned: 0, active: 0, F1: 0, F2: 0, F3: 0, signals: 0, trades: 0, pnl: 0 })
+      const r = (m[x.symbol] ??= { symbol: x.symbol, scanned: 0, active: 0, F3: 0, signals: 0, trades: 0, pnl: 0 })
       r.scanned++
       if (x.active) { r.active++; FKEYS.forEach((k) => { if (ever(x, k)) r[k]++ }); if (x.signal_time) r.signals++ }
       for (const t of x.trades ?? []) { r.trades++; r.pnl += t.net_pnl }
@@ -224,10 +207,10 @@ function DayLog({ days, name, wl }: { days: any[]; name: string; wl: boolean }) 
 
   const csv = () => {
     const rows: any[][] = [['date', 'regime', 'nifty_change', 'symbol', 'side', 'rank', 'market_cap_cr', 'traded_side', 'note',
-      'F1', 'F1_reason', 'F2', 'F2_reason', 'F3', 'F3_reason', 'signal_time', 'trades', 'net_pnl']]
+      'F3', 'F3_reason', 'signal_time', 'trades', 'net_pnl']]
     for (const d of days) for (const x of d.stocks ?? []) {
       rows.push([d.date, d.regime, d.nifty_change, x.symbol, x.side, x.rank, x.market_cap_cr, x.active, x.note,
-        x.F1?.status ?? '', x.F1?.reason ?? '', x.F2?.status ?? '', x.F2?.reason ?? '', x.F3?.status ?? '', x.F3?.reason ?? '',
+        x.F3?.status ?? '', x.F3?.reason ?? '',
         x.signal_time ?? '', (x.trades ?? []).length, (x.trades ?? []).reduce((a: number, t: any) => a + t.net_pnl, 0)])
     }
     const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`
@@ -270,7 +253,7 @@ function DayLog({ days, name, wl }: { days: any[]; name: string; wl: boolean }) 
                         Scanned {x.scan.scanned} stocks · new month highs ({x.scan.high_count}): {x.scan.high_symbols.join(', ') || '—'} · new month lows ({x.scan.low_count}): {x.scan.low_symbols.join(', ') || '—'}
                       </div>}
                       <table className="tbl"><thead><tr><th>Stock</th><th>Side</th>{!wl && <><th>Rank</th><th className="text-right">M.Cap (Cr)</th><th className="text-right">Prev close</th></>}
-                        <th>F1 · 5Y</th><th>F2 · 1D</th><th>F3 · 5m</th><th>Signal</th><th>Result</th></tr></thead>
+                        <th>F3 · 5m</th><th>Signal</th><th>Result</th></tr></thead>
                         <tbody>{(x.stocks ?? []).map((s: any) => (
                           <tr key={s.side + s.symbol} className={s.active ? '' : 'opacity-50'}>
                             <td className="font-semibold">{s.symbol}</td><td><SideBadge side={s.side} /></td>
@@ -292,11 +275,11 @@ function DayLog({ days, name, wl }: { days: any[]; name: string; wl: boolean }) 
       <Card title="Filter summary by stock (whole period)">
         <div className="overflow-x-auto max-h-96"><table className="tbl">
           <thead><tr><th>Stock</th><th className="text-right">{wl ? 'Days tested' : 'Days scanned'}</th><th className="text-right">Days traded side</th>
-            <th className="text-right">F1 passed days</th><th className="text-right">F2 passed days</th><th className="text-right">F3 passed days</th>
-            <th className="text-right">All-3 signals</th><th className="text-right">Trades</th><th className="text-right">Net P&L</th></tr></thead>
+            <th className="text-right">F3 passed days</th>
+            <th className="text-right">Signals</th><th className="text-right">Trades</th><th className="text-right">Net P&L</th></tr></thead>
           <tbody>{byStock.map((r: any) => (
             <tr key={r.symbol}><td className="font-semibold">{r.symbol}</td><td className="num text-right">{r.scanned}</td><td className="num text-right">{r.active}</td>
-              <td className="num text-right">{r.F1}</td><td className="num text-right">{r.F2}</td><td className="num text-right">{r.F3}</td>
+              <td className="num text-right">{r.F3}</td>
               <td className="num text-right">{r.signals}</td><td className="num text-right">{r.trades}</td><td className={`num text-right ${pnlColor(r.pnl)}`}>{signed(r.pnl)}</td></tr>))}</tbody></table></div>
       </Card>
     </>
